@@ -160,7 +160,7 @@ fun Pill(
                     )
                 }
             }
-            .padding(horizontal = 8.dp, vertical = 8.dp),
+            .padding(horizontal = if (fontSize <= 12) 4.dp else 8.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -225,7 +225,7 @@ fun Knob(
             val p2 = Offset(c.x + (r * 0.66f) * cos(ang).toFloat(), c.y + (r * 0.66f) * sin(ang).toFloat())
             drawLine(Color.White, p1, p2, r * 0.12f, StrokeCap.Round)
         }
-        Text(label, color = C.dim, fontSize = 10.sp, maxLines = 1)
+        if (label.isNotEmpty()) Text(label, color = C.dim, fontSize = 10.sp, maxLines = 1)
     }
 }
 

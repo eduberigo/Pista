@@ -35,6 +35,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -66,9 +67,9 @@ fun MainScreen(openLib: (Int) -> Unit, openSettings: () -> Unit) {
             TabBar(tab, { tab = it }, openSettings)
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 when (tab) {
-                    0 -> MixerTab()
-                    1 -> StemsTab()
-                    2 -> WavesTab()
+                    0 -> PistaTab()
+                    1 -> MixerTab()
+                    2 -> StemsTab()
                     else -> PadsTab()
                 }
             }
@@ -165,7 +166,7 @@ private fun HeaderLive(d: Deck, left: Boolean) {
 
 @Composable
 private fun TabBar(tab: Int, onTab: (Int) -> Unit, openSettings: () -> Unit) {
-    val names = listOf("MIXER", "STEMS", "ONDAS", "CUES")
+    val names = listOf("PISTA", "MIXER", "AJUSTES", "CUES")
     Row(
         Modifier.fillMaxWidth().background(C.panel2).padding(horizontal = 6.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -332,17 +333,7 @@ private fun StemColumn(d: Deck, modifier: Modifier) {
 
         HorizontalLine()
 
-        // ---- stems ----
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-            DKnob("VOZ", d.groupKnob[0], { d.groupKnob[0] = it }, key = key, color = col, size = 44.dp)
-            DKnob("BATERIA", d.groupKnob[1], { d.groupKnob[1] = it }, key = key, color = col, size = 44.dp)
-            DKnob("HARMONIA", d.groupKnob[2], { d.groupKnob[2] = it }, key = key, color = col, size = 44.dp)
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            Pill("VOZ", Modifier.weight(1f), on = d.groupMuted(mask, 0), color = C.red, fontSize = 10) { d.toggleGroup(0) }
-            Pill("BAT", Modifier.weight(1f), on = d.groupMuted(mask, 1), color = C.red, fontSize = 10) { d.toggleGroup(1) }
-            Pill("HARM", Modifier.weight(1f), on = d.groupMuted(mask, 2), color = C.red, fontSize = 10) { d.toggleGroup(2) }
-        }
+        // ---- stems (detalhes) ----
         var kb by remember { mutableFloatStateOf(d.killBeats) }
         Text("BOTÕES SOMEM EM:", color = C.dim, fontSize = 9.sp, fontWeight = FontWeight.Bold)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -441,14 +432,9 @@ fun loopLabel(b: Double): String = when {
 private fun LoopBar(d: Deck) {
     Tick.frame.longValue
     Row(
-        Modifier.fillMaxWidth().background(C.panel2).padding(4.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Pill("‹", Modifier.weight(1f)) { d.loopStep(-1) }
-        Pill("⟳ " + loopLabel(d.loopBeats), Modifier.weight(1.6f), on = d.loopOn, color = C.green) { d.toggleLoop() }
-        Pill("›", Modifier.weight(1f)) { d.loopStep(1) }
-        Pill("1", Modifier.weight(1f), color = C.yellow, onLong = { d.downbeatHere(exact = true) }) { d.downbeatHere() }
+XX, Modifier.weight(1f), fontSize = 12) { d.loopStep(-1) }
+        Pill(loopLabel(d.loopBeats), Modifier.weight(1.4f), on = d.loopOn, color = C.green, fontSize = 12) { d.toggleLoop() }
+        Pill("›", Modifier.weight(1f), fontSize = 12) { d.loopStep(1) }
     }
 }
 
@@ -751,4 +737,84 @@ private fun GainLabel(d: Deck) {
         (if (Pista.engine.autoGain) "auto " else "") + "%+.1f dB".format(d.gainDb),
         color = C.dim, fontSize = 9.sp,
     )
+}
+
+// ---------------- TELA PRINCIPAL: ondas nas laterais + controles no centro ----------------
+
+@Composable
+private fun PistaTab() {
+    Row(Modifier.fillMaxSize()) {
+        WaveColumn(decks[0], Modifier.weight(1f))
+        CenterControls(Modifier.width(184.dp).fillMaxHeight())
+        WaveColumn(decks[1], Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun CenterControls(modifier: Modifier) {
+    val d0 = decks[0]
+    val d1 = decks[1]
+    Column(
+        modifier.background(C.panel).padding(horizontal = 4.dp, vertical = 4.dp),
+        verticalArrangement = Arrangement.SpaceEvenly,
+    ) {
+        CenterRow("TAP", { Pill("TAP", Modifier.fillMaxWidth().height(40.dp), fontSize = 13) { d0.tap() } },
+            { Pill("TAP", Modifier.fillMaxWidth().height(40.dp), fontSize = 13) { d1.tap() } })
+        CenterRow("O 1", { OnePill(d0) }, { OnePill(d1) })
+        CenterRow("TOM", { KeyShift(d0) }, { KeyShift(d1) })
+        CenterRow("VOZ", { StemMini(d0, 0, true) }, { StemMini(d1, 0, false) })
+        CenterRow("BAT", { StemMini(d0, 1, true) }, { StemMini(d1, 1, false) })
+        CenterRow("HARM", { StemMini(d0, 2, true) }, { StemMini(d1, 2, false) })
+    }
+}
+
+@Composable
+private fun CenterRow(label: String, left: @Composable () -> Unit, right: @Composable () -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) { left() }
+        Text(
+            label, color = C.dim, fontSize = 9.sp, fontWeight = FontWeight.Bold,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.width(32.dp),
+        )
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) { right() }
+    }
+}
+
+@Composable
+private fun OnePill(d: Deck) {
+    Pill("1", Modifier.fillMaxWidth().height(38.dp), on = true, color = C.yellow, fontSize = 15,
+        onLong = { d.downbeatHere(exact = true) }) { d.downbeatHere() }
+}
+
+@Composable
+private fun KeyShift(d: Deck) {
+    Tick.frame.longValue
+    Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
+        Pill("−", Modifier.weight(1f), fontSize = 14) { d.keyShift = (d.keyShift - 1).coerceAtLeast(-6) }
+        Text(if (d.keyShift == 0) "0" else "%+d".format(d.keyShift), color = if (d.keyShift == 0) C.dim else C.yellow,
+            fontSize = 11.sp, modifier = Modifier.width(18.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        Pill("+", Modifier.weight(1f), fontSize = 14) { d.keyShift = (d.keyShift + 1).coerceAtMost(6) }
+    }
+}
+
+/** Knob de volume do grupo + botão de corte (em rampa). Espelhado no deck 2. */
+@Composable
+private fun StemMini(d: Deck, g: Int, left: Boolean) {
+    val ready = d.ui.stemsReady
+    val mask = d.ui.muteMask
+    val key = d.ui.track?.id
+    var v by remember(key) { mutableFloatStateOf(d.groupKnob[g]) }
+    val knob: @Composable () -> Unit = {
+        Knob(v, { v = it; d.groupKnob[g] = it }, "", size = 40.dp, color = C.deck(d.index))
+    }
+    val cut: @Composable () -> Unit = {
+        Pill("✕", Modifier.width(30.dp), on = d.groupMuted(mask, g), color = C.red, fontSize = 11) { d.toggleGroup(g) }
+    }
+    Row(
+        Modifier.alpha(if (ready) 1f else 0.35f),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (left) { knob(); cut() } else { cut(); knob() }
+    }
 }
