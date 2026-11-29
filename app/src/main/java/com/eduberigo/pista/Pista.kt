@@ -74,6 +74,7 @@ object Work {
             if (!t.keyManual) t.key = a.key
         }
         t.gain = a.gain
+        t.gainV = 2
         if (t.durationMs <= 0) t.durationMs = frames * 1000L / SR
         t.analyzed = true
         lib.save()

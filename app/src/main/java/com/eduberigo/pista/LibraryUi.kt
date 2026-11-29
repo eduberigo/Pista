@@ -436,6 +436,7 @@ fun SettingsScreen(onClose: () -> Unit, onPickFolder: () -> Unit, onBackup: (Boo
             Text("Dica: o backup copia só o que mudou; da segunda vez em diante é rápido. Pode ir para um SSD/pendrive USB-C.", color = C.dim, fontSize = 11.sp)
 
             Head("PROCESSAMENTO")
+            LibraryProgress(all)
             val active = Processor.active.value
             Text(Processor.status.value, color = C.txt, fontSize = 14.sp)
             val det = Processor.detail.value
@@ -463,6 +464,14 @@ fun SettingsScreen(onClose: () -> Unit, onPickFolder: () -> Unit, onBackup: (Boo
                 else "Modelo de separação: será baixado na primeira separação (136 MB, uma vez)",
                 color = C.dim, fontSize = 12.sp,
             )
+
+            Head("VOLUME")
+            var ag by remember { mutableStateOf(e.autoGain) }
+            Toggle(
+                "Normalizar volume (auto gain)",
+                "Deixa todas as músicas no mesmo volume percebido, medido na análise. O knob GANHO continua ajustando por cima.",
+                ag,
+            ) { ag = it; e.autoGain = it; Pista.prefs.edit().putBoolean("autoGain", it).apply() }
 
             Head("SAÍDA DE ÁUDIO")
             val outs = listOf("Estéreo", "Dividida (cabo Y)", "USB 4 canais")
@@ -595,4 +604,34 @@ private fun LatencyInfo() {
             "Bluetooth costuma somar 150–300 ms.",
         color = C.dim, fontSize = 12.sp,
     )
+}
+
+/** Quanto da biblioteca já foi analisado e separado, com estimativa de tempo restante. */
+@Composable
+private fun LibraryProgress(all: List<Track>) {
+    val total = all.size
+    if (total == 0) return
+    val analyzed = all.count { it.analyzed }
+    val sep = all.count { it.stems }
+    val failed = all.count { it.error != null && !it.stems }
+    val leftSec = all.filter { !it.stems && it.error == null }.sumOf { it.durationMs } / 1000.0
+    val ratio = Pista.prefs.getFloat("sepRatio", 0f)
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(C.panel).padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text("BIBLIOTECA INTEIRA", color = C.dim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+        Text("BPM e tom: $analyzed de $total (${analyzed * 100 / total}%)", color = C.txt, fontSize = 13.sp)
+        LinearProgressIndicator(progress = { analyzed.toFloat() / total }, modifier = Modifier.fillMaxWidth())
+        Text("Instrumentos separados: $sep de $total (${sep * 100 / total}%)", color = C.txt, fontSize = 13.sp)
+        LinearProgressIndicator(progress = { sep.toFloat() / total }, modifier = Modifier.fillMaxWidth(), color = C.green)
+        val eta = if (ratio > 0f && leftSec > 0) {
+            val h = leftSec * ratio / 3600
+            "Faltam ${"%.0f".format(leftSec / 3600)} h de música · no ritmo medido (${"%.1f".format(ratio)}× a duração), " +
+                if (h >= 1) "uns ${"%.0f".format(h)} h de processamento" else "uns ${"%.0f".format(h * 60)} min de processamento"
+        } else if (leftSec > 0) "Faltam ${"%.0f".format(leftSec / 3600)} h de música · a estimativa aparece depois da 1ª separação"
+        else "Tudo separado"
+        Text(eta, color = C.dim, fontSize = 11.sp)
+        if (failed > 0) Text("$failed com erro (segure a música na biblioteca para ver e tentar de novo)", color = C.red, fontSize = 11.sp)
+    }
 }

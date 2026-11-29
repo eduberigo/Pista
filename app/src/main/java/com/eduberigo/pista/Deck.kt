@@ -98,6 +98,13 @@ class Deck(val index: Int) {
     val anchorFrames: Double get() = (loaded?.track?.anchor ?: 0.0) * SR
     val seconds: Double get() = pos / SR
 
+    /** Ganho total aplicado (auto gain + knob GANHO), em dB, para mostrar na tela. */
+    val gainDb: Float get() {
+        val t = track ?: return 0f
+        val auto = if (Pista.engine.autoGain) t.gain else 1f
+        return 20f * kotlin.math.log10(auto.coerceAtLeast(1e-4f)) + (trim - 0.5f) * 24f
+    }
+
     // ---------- comandos (thread da interface) ----------
 
     fun seek(p: Double) {
@@ -563,7 +570,8 @@ class Deck(val index: Int) {
         sGl += (eqGain(eqLow) - sGl) * aEq
         sGm += (eqGain(eqMid) - sGm) * aEq
         sGh += (eqGain(eqHi) - sGh) * aEq
-        sTrim += (l.track.gain * Dsp.db((trim - 0.5f) * 24f) - sTrim) * aEq
+        val auto = if (Pista.engine.autoGain) l.track.gain else 1f
+        sTrim += (auto * Dsp.db((trim - 0.5f) * 24f) - sTrim) * aEq
         val a0 = amp
         var pk = 0f
         for (i in 0 until n) {

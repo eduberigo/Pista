@@ -156,6 +156,7 @@ object Processor {
                     Separator.ensureModel({ p -> ui("Baixando o modelo de separação", "136 MB, uma única vez", p) }) { stopFlag }
                 }
                 ui("Separando faixas", title, 0f)
+                val t0 = System.nanoTime()
                 val chroma = Chroma()
                 Separator.separate(
                     pcm, frames, Pista.library.stemsDir(t), chroma,
@@ -170,6 +171,10 @@ object Processor {
                     cancel = { stopFlag },
                 )
                 t.stems = true
+                // razão tempo de processamento / duração da música (média móvel), para a estimativa
+                val ratio = (System.nanoTime() - t0) / 1e9 / (frames.toDouble() / SR)
+                val old = Pista.prefs.getFloat("sepRatio", 0f)
+                Pista.prefs.edit().putFloat("sepRatio", if (old <= 0f) ratio.toFloat() else (old * 0.8f + ratio.toFloat() * 0.2f)).apply()
                 val k = chroma.key()
                 if (k >= 0) { t.keyAuto = k; t.keyFromStems = true; if (!t.keyManual) t.key = k }
                 t.error = null

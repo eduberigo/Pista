@@ -237,6 +237,7 @@ private fun MixColumn(d: Deck, left: Boolean, modifier: Modifier) {
             DKnob("MÉDIO", d.eqMid, { d.eqMid = it })
             DKnob("GRAVE", d.eqLow, { d.eqLow = it })
             DKnob("GANHO", d.trim, { d.trim = it }, size = 36.dp)
+            GainLabel(d)
             Pill("FONE", on = cue, color = C.yellow, fontSize = 11) { cue = !cue; d.cueHead = cue }
         }
         if (!left) fader()
@@ -739,5 +740,15 @@ fun KeyPicker(t: Track, onPick: (Int) -> Unit, onClose: () -> Unit) {
             }
         },
         confirmButton = { androidx.compose.material3.TextButton(onClick = onClose) { Text("Fechar") } },
+    )
+}
+
+@Composable
+private fun GainLabel(d: Deck) {
+    Tick.frame.longValue
+    if (d.track == null) return
+    Text(
+        (if (Pista.engine.autoGain) "auto " else "") + "%+.1f dB".format(d.gainDb),
+        color = C.dim, fontSize = 9.sp,
     )
 }

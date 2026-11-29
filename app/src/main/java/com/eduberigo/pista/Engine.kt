@@ -24,6 +24,8 @@ class Engine {
     @Volatile var master = 0.85f
     @Volatile var cueMix = 0.0f
     @Volatile var quantize = true
+    /** Normaliza o volume das músicas (auto gain pela análise). */
+    @Volatile var autoGain = true
     @Volatile var curve = 0
     @Volatile var outMode = 0
     @Volatile var leader = 0
@@ -45,6 +47,7 @@ class Engine {
         outMode = p.getInt("outMode", 0)
         curve = p.getInt("curve", 0)
         quantize = p.getBoolean("quantize", true)
+        autoGain = p.getBoolean("autoGain", true)
         val r = p.getFloat("range", 0.08f).toDouble()
         for (d in decks) d.range = r
     }

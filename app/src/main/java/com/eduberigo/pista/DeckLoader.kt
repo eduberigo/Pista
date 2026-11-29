@@ -49,6 +49,7 @@ object DeckLoader {
                         BitmapFactory.decodeByteArray(it, 0, it.size, o)
                     }
                 }.getOrNull()
+                if (t.gainV < 2) { t.gain = Analyzer.gainFor(Analyzer.loudnessOf(pcm, frames)); t.gainV = 2 }
                 d.attach(Loaded(t, frames, pcm, null, 0, listOf(f)))
                 old?.files?.forEach { it.delete() }
                 t.plays++

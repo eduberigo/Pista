@@ -30,6 +30,8 @@ class Track(val id: String, var path: String) {
     var keyManual = false
     var keyAuto = -1
     var gain = 1f
+    /** 2 = ganho calculado com a regra nova (com gating). */
+    var gainV = 0
     var hotcues = DoubleArray(8) { -1.0 }
     var plays = 0
     var lastPlayed = 0L
@@ -47,7 +49,7 @@ class Track(val id: String, var path: String) {
         put("dur", durationMs); put("size", size); put("added", addedAt)
         put("an", analyzed); put("st", stems)
         put("bpm", fin(bpm)); put("anchor", fin(anchor)); put("am", anchorManual); put("bpmA", fin(bpmAuto)); put("ancA", fin(anchorAuto)); put("acue", fin(autoCue)); put("cue", fin(cue))
-        put("key", key); put("kst", keyFromStems); put("km", keyManual); put("ka", keyAuto); put("gain", fin(gain.toDouble()))
+        put("key", key); put("kst", keyFromStems); put("km", keyManual); put("ka", keyAuto); put("gain", fin(gain.toDouble())); put("gv", gainV)
         put("hot", JSONArray().apply { hotcues.forEach { put(fin(it)) } })
         put("plays", plays); put("last", lastPlayed)
         error?.let { put("err", it) }
@@ -79,6 +81,7 @@ class Track(val id: String, var path: String) {
             keyManual = o.optBoolean("km")
             keyAuto = o.optInt("ka", if (keyManual) -1 else key)
             gain = o.optDouble("gain", 1.0).toFloat()
+            gainV = o.optInt("gv", 0)
             o.optJSONArray("hot")?.let { a ->
                 for (i in 0 until minOf(8, a.length())) hotcues[i] = a.optDouble(i, -1.0)
             }

@@ -42,8 +42,7 @@ object Analyzer {
         var maxAbs = 0f
         var sum = 0.0
         for (v in x) { val a = abs(v); if (a > maxAbs) maxAbs = a; sum += v * v }
-        val rms = sqrt(sum / max(1, x.size)).toFloat()
-        val gain = if (rms > 1e-5f) (0.2f / rms).coerceIn(0.3f, 2.5f) else 1f
+        val gain = gainFor(loudness(x))
 
         val keyChroma = Chroma()
         for (v in x) keyChroma.push(v)
@@ -169,6 +168,37 @@ object Analyzer {
         val autoCue = max(0.0, anchor + k * period)
         return Analysis(bpm, anchor, autoCue, key, gain, wave)
     }
+
+    /** Alvo de volume (energia média nos trechos com som), equivalente a uns −14 dB. */
+    const val TARGET = 0.2
+
+    fun gainFor(loud: Double): Float = if (loud > 1e-5) (TARGET / loud).toFloat().coerceIn(0.25f, 4f) else 1f
+
+    /**
+     * Volume percebido da música: média de energia em blocos de 0,4 s, ignorando silêncio
+     * e trechos 10 dB abaixo da média (o mesmo princípio do LUFS integrado, sem o filtro K).
+     */
+    fun loudness(x: FloatArray): Double {
+        val blk = (0.4 * SRA).toInt()
+        val nb = x.size / blk
+        if (nb < 2) return 0.0
+        val e = DoubleArray(nb)
+        for (b in 0 until nb) {
+            var s = 0.0
+            val o = b * blk
+            for (i in o until o + blk) s += x[i] * x[i]
+            e[b] = s / blk
+        }
+        val abs = 1e-7
+        val g1 = e.filter { it > abs }
+        if (g1.isEmpty()) return 0.0
+        val rel = g1.average() * 0.1
+        val g2 = g1.filter { it > rel }
+        return sqrt((if (g2.isEmpty()) g1 else g2).average())
+    }
+
+    /** Recalcula o volume direto do PCM do deck (rápido), para músicas analisadas com a regra antiga. */
+    fun loudnessOf(pcm: ShortBuffer, frames: Int): Double = loudness(mono(pcm, frames))
 
     private fun mono(pcm: ShortBuffer, frames: Int): FloatArray {
         val n = frames / DS
