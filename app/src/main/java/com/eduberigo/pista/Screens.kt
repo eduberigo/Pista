@@ -166,7 +166,7 @@ private fun HeaderLive(d: Deck, left: Boolean) {
 
 @Composable
 private fun TabBar(tab: Int, onTab: (Int) -> Unit, openSettings: () -> Unit) {
-    val names = listOf("PISTA", "MIXER", "AJUSTES", "CUES")
+    val names = listOf("PISTA", "MIXER", "EDITAR", "CUES")
     Row(
         Modifier.fillMaxWidth().background(C.panel2).padding(horizontal = 6.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
