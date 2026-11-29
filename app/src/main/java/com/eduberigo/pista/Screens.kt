@@ -432,7 +432,11 @@ fun loopLabel(b: Double): String = when {
 private fun LoopBar(d: Deck) {
     Tick.frame.longValue
     Row(
-XX, Modifier.weight(1f), fontSize = 12) { d.loopStep(-1) }
+        Modifier.fillMaxWidth().background(C.panel2).padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Pill("‹", Modifier.weight(1f), fontSize = 12) { d.loopStep(-1) }
         Pill(loopLabel(d.loopBeats), Modifier.weight(1.4f), on = d.loopOn, color = C.green, fontSize = 12) { d.toggleLoop() }
         Pill("›", Modifier.weight(1f), fontSize = 12) { d.loopStep(1) }
     }
