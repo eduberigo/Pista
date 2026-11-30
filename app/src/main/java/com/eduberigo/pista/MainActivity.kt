@@ -60,6 +60,12 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Toques sem esperar o quadro da tela (até ~16 ms a menos de atraso em crossfader, cue e scratch). */
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN) window.decorView.requestUnbufferedDispatch(ev)
+        return super.dispatchTouchEvent(ev)
+    }
+
     override fun onResume() {
         super.onResume()
         hasPerm.value = Environment.isExternalStorageManager()

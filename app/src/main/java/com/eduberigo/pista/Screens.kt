@@ -49,64 +49,416 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.foundation.layout.offset
 import kotlin.math.abs
 import kotlin.math.max
 
 private val decks get() = Pista.engine.decks
 
+fun loopLabel(b: Double): String = when {
+    b >= 1 && kotlin.math.abs(b - kotlin.math.round(b)) < 0.05 -> "${kotlin.math.round(b).toInt()}"
+    b >= 1 -> "%.1f".format(b)
+    else -> "1/${kotlin.math.round(1 / b).toInt()}"
+}
+
 @Composable
 fun MainScreen(openLib: (Int) -> Unit, openSettings: () -> Unit) {
     var tab by remember { mutableIntStateOf(0) }
     var tempoDeck by remember { mutableIntStateOf(-1) }
+    var keyDeck by remember { mutableIntStateOf(-1) }
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
-            Row(Modifier.fillMaxWidth().background(Color.Black).padding(top = 4.dp, bottom = 6.dp)) {
-                DeckHeader(decks[0], true, Modifier.weight(1f)) { openLib(0) }
-                DeckHeader(decks[1], false, Modifier.weight(1f)) { openLib(1) }
+            Row(Modifier.fillMaxWidth().background(Color.Black).padding(top = 4.dp, bottom = 4.dp)) {
+                DeckHeader(decks[0], true, Modifier.weight(1f), { openLib(0) }, { keyDeck = 0 })
+                DeckHeader(decks[1], false, Modifier.weight(1f), { openLib(1) }, { keyDeck = 1 })
             }
             TabBar(tab, { tab = it }, openSettings)
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 when (tab) {
                     0 -> PistaTab()
                     1 -> MixerTab()
-                    2 -> StemsTab()
                     else -> PadsTab()
                 }
             }
             Transport { tempoDeck = it }
         }
         if (tempoDeck >= 0) TempoPanel(decks[tempoDeck]) { tempoDeck = -1 }
+        if (keyDeck >= 0) KeyPanel(decks[keyDeck]) { keyDeck = -1 }
     }
 }
 
 @Composable
-private fun DeckHeader(d: Deck, left: Boolean, modifier: Modifier, onOpen: () -> Unit) {
+private fun DeckHeader(d: Deck, left: Boolean, modifier: Modifier, onOpen: () -> Unit, onKey: () -> Unit) {
     val t = d.ui.track
     d.ui.edits
     Column(modifier.padding(horizontal = 6.dp)) {
-        Row(
-            Modifier.fillMaxWidth().clickable { onOpen() },
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (left) Cover(d.ui.cover, d.index)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (left) Box(Modifier.clickable { onOpen() }) { Cover(d.ui.cover, d.index) }
             Column(
                 Modifier.weight(1f).padding(horizontal = 6.dp),
                 horizontalAlignment = if (left) Alignment.Start else Alignment.End,
             ) {
-                Text(
-                    t?.artist?.ifBlank { null } ?: "Deck ${d.index + 1}",
-                    color = C.dim, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    t?.name ?: "Toque para escolher",
-                    color = C.txt, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
-                HeaderLive(d, left)
+                Column(
+                    Modifier.clickable { onOpen() },
+                    horizontalAlignment = if (left) Alignment.Start else Alignment.End,
+                ) {
+                    Text(
+                        t?.artist?.ifBlank { null } ?: "Deck ${d.index + 1}",
+                        color = C.dim, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        t?.name ?: "Toque para escolher",
+                        color = C.txt, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                HeaderLive(d, left, onKey)
             }
-            if (!left) Cover(d.ui.cover, d.index)
+            if (!left) Box(Modifier.clickable { onOpen() }) { Cover(d.ui.cover, d.index) }
         }
         HeaderStatus(d)
-        Overview(d, Modifier.padding(top = 4.dp).fillMaxWidth().height(36.dp))
+        ProgressStrip(d, Modifier.padding(top = 4.dp).fillMaxWidth().height(10.dp))
+    }
+}
+
+@Composable
+private fun HeaderLive(d: Deck, left: Boolean, onKey: () -> Unit) {
+    Tick.frame.longValue
+    val l = d.loaded
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        if (l == null) return@Row
+        val rem = (l.frames - d.pos) / SR
+        val k = Keys.shifted(l.track.key, d.keyShift)
+        val time = @Composable { Text("-" + fmtTime(rem), color = C.txt, fontSize = 18.sp) }
+        val key = @Composable {
+            // o tom é um botão: abre o painel de tom
+            Text(
+                (if (k >= 0) "${Keys.name(k)} ${Keys.camelot(k)}" else "tom ?") + if (d.keyShift != 0) " (%+d)".format(d.keyShift) else "",
+                color = if (k >= 0) Color(Keys.color(k)) else C.dim, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(horizontal = 6.dp).clip(RoundedCornerShape(6.dp))
+                    .background(C.panel2).clickable { onKey() }.padding(horizontal = 6.dp, vertical = 2.dp),
+            )
+        }
+        if (left) { time(); key() } else { key(); time() }
+    }
+}
+
+@Composable
+private fun TabBar(tab: Int, onTab: (Int) -> Unit, openSettings: () -> Unit) {
+    val names = listOf("PISTA", "MIXER", "CUES")
+    Row(
+        Modifier.fillMaxWidth().background(C.panel2).padding(horizontal = 6.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        names.forEachIndexed { i, n ->
+            Pill(n, Modifier.weight(1f), on = tab == i, fontSize = 12) { onTab(i) }
+        }
+        Pill("⚙", fontSize = 13) { openSettings() }
+        Text("v${Pista.version}", color = C.dim, fontSize = 9.sp)
+    }
+}
+
+// ---------------- TELA PISTA: ondas horizontais coladas + stems ----------------
+
+@Composable
+private fun PistaTab() {
+    val zoom = remember { mutableFloatStateOf(Pista.prefs.getFloat("zoom", 8f)) }
+    Column(Modifier.fillMaxSize()) {
+        Column(Modifier.weight(1f).fillMaxWidth()) {
+            DeckWaveH(decks[0], zoom, Modifier.weight(1f).fillMaxWidth())
+            Box(Modifier.fillMaxWidth().height(1.dp).background(Color.Black))
+            DeckWaveH(decks[1], zoom, Modifier.weight(1f).fillMaxWidth())
+        }
+        Row(Modifier.fillMaxWidth().background(C.panel2).padding(horizontal = 4.dp, vertical = 3.dp)) {
+            LoopRow(decks[0], Modifier.weight(1f))
+            Spacer(Modifier.width(8.dp))
+            LoopRow(decks[1], Modifier.weight(1f))
+        }
+        Row(Modifier.fillMaxWidth().padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            StemPanel(decks[0], Modifier.weight(1f))
+            StemPanel(decks[1], Modifier.weight(1f))
+        }
+    }
+}
+
+@Composable
+private fun LoopRow(d: Deck, modifier: Modifier) {
+    Tick.frame.longValue
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("LOOP", color = C.dim, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+        Pill("‹", Modifier.weight(1f), fontSize = 12) { d.loopStep(-1) }
+        Pill(loopLabel(d.loopBeats), Modifier.weight(1.3f), on = d.loopOn, color = C.green, fontSize = 12) { d.toggleLoop() }
+        Pill("›", Modifier.weight(1f), fontSize = 12) { d.loopStep(1) }
+    }
+}
+
+/** Stems de um deck: VOZ, BATERIA e HARMONIA grandes (com corte); BAIXO, GUITARRA, PIANO e OUTROS menores. */
+@Composable
+private fun StemPanel(d: Deck, modifier: Modifier) {
+    val ctx = LocalContext.current
+    val ready = d.ui.stemsReady
+    val mask = d.ui.muteMask
+    val t = d.ui.track
+    var resetKey by remember { mutableIntStateOf(0) }
+    val key = resetKey to t?.id
+    val col = C.deck(d.index)
+    Column(
+        modifier.clip(RoundedCornerShape(10.dp)).background(C.panel).padding(horizontal = 4.dp, vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("STEMS ${d.index + 1}", color = col, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            if (ready) Text("zerar", color = C.dim, fontSize = 10.sp,
+                modifier = Modifier.clickable { d.resetStems(); resetKey++ }.padding(horizontal = 4.dp))
+        }
+        if (!ready && t != null) StemStatus(d, t) { Processor.request(ctx, t) }
+        Column(Modifier.alpha(if (ready) 1f else 0.35f), horizontalAlignment = Alignment.CenterHorizontally) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                for ((g, name) in listOf(0 to "VOZ", 1 to "BATERIA", 2 to "HARMONIA")) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        DKnob(name, d.groupKnob[g], { d.groupKnob[g] = it }, key = key, color = col, size = 50.dp)
+                        Pill("✕", Modifier.width(46.dp).height(30.dp), on = d.groupMuted(mask, g), color = C.red, fontSize = 11) { d.toggleGroup(g) }
+                    }
+                }
+            }
+            Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+                for ((k, name) in listOf(2 to "BAIXO", 3 to "GUIT.", 4 to "PIANO", 5 to "OUTROS")) {
+                    DKnob(name, d.stemKnob[k], { d.setStemKnob(k, it) }, key = key, color = col, size = 34.dp)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StemStatus(d: Deck, t: Track, onSeparate: () -> Unit) {
+    Pista.library.version.intValue
+    val cur = Processor.currentId
+    val p = Processor.progress.floatValue
+    val st = Processor.status.value
+    val text = when {
+        t.stems -> "carregando stems…"
+        cur == t.id -> "$st ${(p * 100).toInt()}%"
+        Processor.isQueued(t.id) -> "na fila de separação"
+        else -> null
+    }
+    if (text != null) Text(text, color = C.yellow, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    else Pill("SEPARAR AGORA", Modifier.fillMaxWidth(), fontSize = 10) { onSeparate() }
+}
+
+// ---------------- TRANSPORTE ----------------
+
+@Composable
+private fun Transport(onTempo: (Int) -> Unit) {
+    val e = Pista.engine
+    Column(
+        Modifier.fillMaxWidth().background(C.panel).padding(horizontal = 6.dp, vertical = 5.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            SyncPill(decks[0], Modifier.width(70.dp))
+            BpmBox(decks[0], Modifier.weight(1f), true) { onTempo(0) }
+            QPill()
+            BpmBox(decks[1], Modifier.weight(1f), false) { onTempo(1) }
+            SyncPill(decks[1], Modifier.width(70.dp))
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            CuePill(decks[0])
+            PlayButton(decks[0])
+            var xf by remember { mutableFloatStateOf(e.xfade) }
+            HFader(xf, { xf = it; e.xfade = it }, Modifier.weight(1f).height(58.dp))
+            PlayButton(decks[1])
+            CuePill(decks[1])
+        }
+    }
+}
+
+/** CUE: toque volta ao início marcado; segure para marcar o início aqui. */
+@Composable
+private fun CuePill(d: Deck) {
+    Pill("CUE", Modifier.width(48.dp).height(50.dp), fontSize = 12, instant = true, onLong = { d.setCue() }) { d.gotoCue() }
+}
+
+@Composable
+private fun BpmBox(d: Deck, modifier: Modifier, left: Boolean, onClick: () -> Unit) {
+    Tick.frame.longValue
+    val pct = (d.rate - 1.0) * 100
+    Column(
+        modifier.clip(RoundedCornerShape(8.dp)).background(C.panel2)
+            .pointerInput(d) { detectTapGestures(onTap = { onClick() }) }
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+        horizontalAlignment = if (left) Alignment.Start else Alignment.End,
+    ) {
+        Text(fmtBpm(d.effBpm) + " ▾", color = C.txt, fontSize = 20.sp)
+        Text(
+            (if (abs(pct) < 0.05) "BPM" else "BPM  %+.1f%%".format(pct)) + if (d.keylock) "  🔒" else "",
+            color = C.dim, fontSize = 10.sp,
+        )
+        if (Pista.engine.decks[1 - d.index].sync) {
+            Text(
+                "MASTER", color = Color.Black, fontSize = 10.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(C.deck(d.index)).padding(horizontal = 5.dp),
+            )
+        }
+    }
+}
+
+// ---------------- PAINÉIS (andamento e tom) ----------------
+
+@Composable
+private fun BottomPanel(onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    Box(
+        Modifier.fillMaxSize().background(Color(0xAA000000)).pointerInput(Unit) { detectTapGestures { onClose() } },
+        contentAlignment = Alignment.BottomCenter,
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
+                .background(C.panel)
+                .pointerInput(Unit) { detectTapGestures { } }
+                .verticalScroll(rememberScrollState())
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            content = content,
+        )
+    }
+}
+
+@Composable
+private fun TempoPanel(d: Deck, onClose: () -> Unit) {
+    val ctx = LocalContext.current
+    var pitch by remember { mutableFloatStateOf(d.pitch.toFloat()) }
+    var range by remember { mutableFloatStateOf(d.range.toFloat()) }
+    var keylock by remember { mutableStateOf(d.keylock) }
+    BottomPanel(onClose) {
+        TempoLive(d)
+        Text("ANDAMENTO", color = C.dim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+        Slider(
+            value = pitch.coerceIn(-range, range),
+            onValueChange = {
+                pitch = it
+                if (d.sync) d.sync = false
+                d.pitch = it.toDouble()
+            },
+            valueRange = -range..range,
+            colors = SliderDefaults.colors(thumbColor = C.deck(d.index), activeTrackColor = C.deck(d.index)),
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (r in listOf(0.08f, 0.16f, 0.5f)) {
+                Pill("±${(r * 100).toInt()}%", Modifier.weight(1f), on = range == r, fontSize = 11) {
+                    range = r
+                    d.range = r.toDouble()
+                    Pista.prefs.edit().putFloat("range", r).apply()
+                }
+            }
+            Pill("KEYLOCK", Modifier.weight(1.3f), on = keylock, color = C.green, fontSize = 11) {
+                keylock = !keylock; d.keylock = keylock
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Pill("◀◀ freia", Modifier.weight(1f), fontSize = 11, instant = true) { d.nudge(-0.04) }
+            Pill("acelera ▶▶", Modifier.weight(1f), fontSize = 11, instant = true) { d.nudge(0.04) }
+            Pill("ANDAMENTO ORIGINAL", Modifier.weight(1.8f), fontSize = 10) { pitch = 0f; d.resetTempo() }
+        }
+        Text("BPM DA MÚSICA", color = C.dim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            TapButton(d, Modifier.weight(2f).height(56.dp))
+            Pill("÷2", Modifier.weight(1f).height(56.dp), fontSize = 13) { d.scaleBpm(0.5) }
+            Pill("×2", Modifier.weight(1f).height(56.dp), fontSize = 13) { d.scaleBpm(2.0) }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Pill("−0,01", Modifier.weight(1f), fontSize = 11) { d.fineBpm(-0.01) }
+            Pill("+0,01", Modifier.weight(1f), fontSize = 11) { d.fineBpm(0.01) }
+            Pill("AFINAR", Modifier.weight(1f), fontSize = 11) { d.refineBpm() }
+            Pill("RESET BPM", Modifier.weight(1.3f), on = true, color = C.yellow, fontSize = 11) { d.restoreGrid(ctx) }
+        }
+        Text("RESET BPM volta ao BPM e à grade que a análise encontrou (desfaz tap, ÷2/×2 e ajustes).", color = C.dim, fontSize = 10.sp)
+        Text("GRADE (O 1 DO COMPASSO)", color = C.dim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Pill("1 ◀ batida", Modifier.weight(1f), fontSize = 11) { d.shiftDownbeat(-1) }
+            Pill("1 AQUI", Modifier.weight(1.2f).height(48.dp), on = true, color = C.yellow, fontSize = 14,
+                onLong = { d.downbeatHere(exact = true) }) { d.downbeatHere() }
+            Pill("batida ▶ 1", Modifier.weight(1f), fontSize = 11) { d.shiftDownbeat(1) }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Pill("◀ 10 ms", Modifier.weight(1f), fontSize = 11) { d.nudgeGrid(-10.0) }
+            Pill("10 ms ▶", Modifier.weight(1f), fontSize = 11) { d.nudgeGrid(10.0) }
+        }
+        Text("1 AQUI: toque = batida mais próxima da agulha · segure = posição exata.", color = C.dim, fontSize = 10.sp)
+        Pill("FECHAR", Modifier.fillMaxWidth()) { onClose() }
+    }
+}
+
+/** TAP mostrando o BPM sendo medido enquanto você bate. */
+@Composable
+private fun TapButton(d: Deck, modifier: Modifier) {
+    Tick.frame.longValue
+    val info = d.ui.tapInfo
+    val label = if (info.isEmpty()) "TAP" else "TAP  " + fmtBpm(d.bpm)
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Pill(label, Modifier.fillMaxWidth().weight(1f), on = info.isNotEmpty(), color = C.deck(d.index), fontSize = 15, instant = true) { d.tap() }
+        if (info.isNotEmpty()) Text(info, color = C.green, fontSize = 9.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** Tudo de tom num lugar: subir/descer, keylock, casar com o outro deck e corrigir o tom detectado. */
+@Composable
+private fun KeyPanel(d: Deck, onClose: () -> Unit) {
+    var shift by remember { mutableIntStateOf(d.keyShift) }
+    var keylock by remember { mutableStateOf(d.keylock) }
+    var picking by remember { mutableStateOf(false) }
+    d.ui.edits
+    val t = d.track
+    val o = decks[1 - d.index]
+    BottomPanel(onClose) {
+        Text("TOM — DECK ${d.index + 1}", color = C.deck(d.index), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        if (t == null) {
+            Text("Carregue uma música.", color = C.dim)
+        } else {
+            val eff = Keys.shifted(t.key, shift)
+            Text(
+                if (eff >= 0) "${Keys.name(eff)}  ${Keys.camelot(eff)}" else "Tom desconhecido",
+                color = if (eff >= 0) Color(Keys.color(eff)) else C.dim, fontSize = 28.sp, fontWeight = FontWeight.Bold,
+            )
+            Text(
+                "Original da música: ${Keys.name(t.key).ifEmpty { "?" }}" +
+                    (if (t.keyManual) " (corrigido à mão)" else " (detectado)") +
+                    if (shift != 0) " · tocando %+d semitom(s)".format(shift) else "",
+                color = C.dim, fontSize = 12.sp,
+            )
+            val ot = o.track
+            if (ot != null && ot.key >= 0 && eff >= 0) {
+                val ok = Keys.shifted(ot.key, o.keyShift)
+                val rel = Match.relation(ok, eff)
+                Text(
+                    "Deck ${o.index + 1}: ${Keys.name(ok)} ${Keys.camelot(ok)} · " + (rel?.label ?: "não combina direto"),
+                    color = if (rel != null) C.green else C.yellow, fontSize = 12.sp,
+                )
+            }
+            Text("SUBIR / DESCER O TOM", color = C.dim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Pill("− 1", Modifier.weight(1f).height(50.dp), fontSize = 15) { shift = (shift - 1).coerceAtLeast(-6); d.keyShift = shift }
+                Text("%+d".format(shift), color = C.txt, fontSize = 20.sp, modifier = Modifier.width(44.dp), textAlign = TextAlign.Center)
+                Pill("+ 1", Modifier.weight(1f).height(50.dp), fontSize = 15) { shift = (shift + 1).coerceAtMost(6); d.keyShift = shift }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Pill("TOM ORIGINAL", Modifier.weight(1f), fontSize = 11) { shift = 0; d.keyShift = 0 }
+                Pill("CASAR COM DECK ${o.index + 1}", Modifier.weight(1.3f), enabled = ot != null, fontSize = 11) {
+                    val s = Keys.matchShift(t.key, Keys.shifted(ot?.key ?: -1, o.keyShift))
+                    if (s != null) { shift = s; d.keyShift = s }
+                }
+            }
+            Pill("KEYLOCK (andamento sem mudar o tom)", Modifier.fillMaxWidth(), on = keylock, color = C.green, fontSize = 11) {
+                keylock = !keylock; d.keylock = keylock
+            }
+            Text("CORRIGIR O TOM DETECTADO", color = C.dim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            Pill("ESCOLHER O TOM CERTO (${Keys.name(t.key).ifEmpty { "?" }})", Modifier.fillMaxWidth(), fontSize = 11) { picking = true }
+            if (picking) KeyPicker(t, { d.setKey(it); picking = false }, { picking = false })
+        }
+        Pill("FECHAR", Modifier.fillMaxWidth()) { onClose() }
     }
 }
 
@@ -145,44 +497,6 @@ private fun Cover(b: Bitmap?, index: Int) {
 }
 
 @Composable
-private fun HeaderLive(d: Deck, left: Boolean) {
-    Tick.frame.longValue
-    val l = d.loaded
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        if (l == null) return@Row
-        val rem = (l.frames - d.pos) / SR
-        val k = Keys.shifted(l.track.key, d.keyShift)
-        val time = @Composable { Text("-" + fmtTime(rem), color = C.txt, fontSize = 18.sp) }
-        val key = @Composable {
-            Text(
-                if (k >= 0) "${Keys.name(k)} ${Keys.camelot(k)}" else "",
-                color = Color(Keys.color(k)), fontSize = 12.sp,
-                modifier = Modifier.padding(horizontal = 8.dp),
-            )
-        }
-        if (left) { time(); key() } else { key(); time() }
-    }
-}
-
-@Composable
-private fun TabBar(tab: Int, onTab: (Int) -> Unit, openSettings: () -> Unit) {
-    val names = listOf("PISTA", "MIXER", "EDITAR", "CUES")
-    Row(
-        Modifier.fillMaxWidth().background(C.panel2).padding(horizontal = 6.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        names.forEachIndexed { i, n ->
-            Pill(n, Modifier.weight(1f), on = tab == i, fontSize = 12) { onTab(i) }
-        }
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Pill("⚙", fontSize = 14) { openSettings() }
-            Text("v${Pista.version}", color = C.dim, fontSize = 8.sp)
-        }
-    }
-}
-
-@Composable
 private fun DKnob(
     label: String,
     initial: Float,
@@ -198,8 +512,6 @@ private fun DKnob(
     var v by remember(key) { mutableFloatStateOf(initial) }
     Knob(v, { v = it; set(it) }, label, min = min, max = max, default = def, bipolar = bipolar, size = size, color = color)
 }
-
-// ---------------- MIXER ----------------
 
 @Composable
 private fun MixerTab() {
@@ -271,178 +583,6 @@ private fun Meters(modifier: Modifier) {
         }
     }
 }
-
-// ---------------- FAIXAS (separação) ----------------
-
-@Composable
-private fun StemsTab() {
-    Row(Modifier.fillMaxSize().padding(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        StemColumn(decks[0], Modifier.weight(1f))
-        StemColumn(decks[1], Modifier.weight(1f))
-    }
-}
-
-@Composable
-private fun StemColumn(d: Deck, modifier: Modifier) {
-    val ctx = LocalContext.current
-    val ready = d.ui.stemsReady
-    val mask = d.ui.muteMask
-    d.ui.edits
-    var resetKey by remember { mutableIntStateOf(0) }
-    val col = C.deck(d.index)
-    val key = resetKey to d.ui.track?.id
-    Column(
-        modifier.fillMaxHeight().clip(RoundedCornerShape(12.dp)).background(C.panel)
-            .verticalScroll(rememberScrollState()).padding(8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(5.dp),
-    ) {
-        Text("DECK ${d.index + 1}", color = col, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-
-        // ---- BPM e grade ----
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            Pill("TAP", Modifier.weight(1.4f).height(44.dp), fontSize = 15) { d.tap() }
-            Pill("÷2", Modifier.weight(1f).height(44.dp), fontSize = 11) { d.scaleBpm(0.5) }
-            Pill("×2", Modifier.weight(1f).height(44.dp), fontSize = 11) { d.scaleBpm(2.0) }
-        }
-        val tap = d.ui.tapInfo
-        if (tap.isNotEmpty()) Text(tap, color = C.green, fontSize = 10.sp, maxLines = 1)
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            Pill("1 ◀", Modifier.weight(1f), fontSize = 11) { d.shiftDownbeat(-1) }
-            Pill("1", Modifier.weight(1.2f), on = true, color = C.yellow, fontSize = 13, onLong = { d.downbeatHere(exact = true) }) { d.downbeatHere() }
-            Pill("▶ 1", Modifier.weight(1f), fontSize = 11) { d.shiftDownbeat(1) }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            Pill("◀ 10ms", Modifier.weight(1f), fontSize = 10) { d.nudgeGrid(-10.0) }
-            Pill("10ms ▶", Modifier.weight(1f), fontSize = 10) { d.nudgeGrid(10.0) }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            Pill("AFINAR", Modifier.weight(1f), fontSize = 10) { d.refineBpm() }
-            Pill("ANÁLISE", Modifier.weight(1f), fontSize = 10) { d.restoreGrid(ctx) }
-        }
-        Text("1: toque = batida mais próxima · segure = posição exata", color = C.dim, fontSize = 9.sp)
-        val tk = d.ui.track
-        var picking by remember { mutableStateOf(false) }
-        if (tk != null) {
-            Pill(
-                "TOM: " + (if (tk.key >= 0) "${Keys.name(tk.key)} ${Keys.camelot(tk.key)}" else "?") + if (tk.keyManual) " ✎" else "  · corrigir",
-                Modifier.fillMaxWidth(), fontSize = 11,
-            ) { picking = true }
-            if (picking) KeyPicker(tk, { d.setKey(it); picking = false }, { picking = false })
-        }
-
-        HorizontalLine()
-
-        // ---- stems (detalhes) ----
-        var kb by remember { mutableFloatStateOf(d.killBeats) }
-        Text("BOTÕES SOMEM EM:", color = C.dim, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-            for ((b, nm) in listOf(0f to "seco", 1f to "1 t", 4f to "1 c", 8f to "2 c")) {
-                Pill(nm, Modifier.weight(1f), on = kb == b, fontSize = 10) {
-                    kb = b
-                    for (x in Pista.engine.decks) x.killBeats = b
-                    Pista.prefs.edit().putFloat("killBeats", b).apply()
-                }
-            }
-        }
-        Text("knobs = volume à mão · botões = some/volta em rampa (t = tempo, c = compasso, no BPM da música)", color = C.dim, fontSize = 9.sp)
-        if (ready) {
-            Text("FAIXA POR FAIXA (role para baixo)", color = C.dim, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-            for (row in 0 until 3) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    for (c in 0 until 2) {
-                        val k = row * 2 + c
-                        DKnob(Separator.LABELS[k], d.stemKnob[k], { d.setStemKnob(k, it) }, key = key, color = col, size = 40.dp)
-                    }
-                }
-            }
-            Pill("ZERAR FAIXAS", Modifier.fillMaxWidth(), fontSize = 11) { d.resetStems(); resetKey++ }
-        } else {
-            StemsPending(d, Modifier)
-        }
-    }
-}
-
-@Composable
-private fun HorizontalLine() {
-    Box(Modifier.fillMaxWidth().height(1.dp).background(C.line))
-}
-
-@Composable
-private fun StemsPending(d: Deck, modifier: Modifier) {
-    val ctx = LocalContext.current
-    val t = d.ui.track
-    Pista.library.version.intValue
-    val cur = Processor.currentId
-    val p = Processor.progress.floatValue
-    val st = Processor.status.value
-    val det = Processor.detail.value
-    Column(
-        modifier.fillMaxWidth().padding(top = 12.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        when {
-            t == null -> Text("Carregue uma música", color = C.dim, fontSize = 13.sp)
-            t.stems -> Text("Carregando faixas…", color = C.dim, fontSize = 13.sp)
-            cur == t.id -> {
-                Text(st, color = C.txt, fontSize = 13.sp)
-                if (st == "Em espera") Text(det, color = C.yellow, fontSize = 11.sp)
-                LinearProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth())
-                Text("${(p * 100).toInt()}%", color = C.dim, fontSize = 12.sp)
-            }
-            else -> {
-                Text(
-                    if (Processor.isQueued(t.id)) "Na fila de separação" else "Faixas ainda não separadas",
-                    color = C.dim, fontSize = 13.sp,
-                )
-                Pill("SEPARAR AGORA", Modifier.fillMaxWidth(), fontSize = 11) { Processor.request(ctx, t) }
-                Text("Leva alguns minutos por música. Os knobs acima já ficam valendo e atuam assim que as faixas ficarem prontas.", color = C.dim, fontSize = 10.sp)
-            }
-        }
-    }
-}
-
-// ---------------- ONDAS ----------------
-
-@Composable
-private fun WavesTab() {
-    Row(Modifier.fillMaxSize()) {
-        WaveColumn(decks[0], Modifier.weight(1f))
-        Box(Modifier.width(2.dp).fillMaxHeight().background(C.bg))
-        WaveColumn(decks[1], Modifier.weight(1f))
-    }
-}
-
-@Composable
-private fun WaveColumn(d: Deck, modifier: Modifier) {
-    Column(modifier.fillMaxHeight()) {
-        DeckWave(d, Modifier.weight(1f).fillMaxWidth())
-        LoopBar(d)
-    }
-}
-
-fun loopLabel(b: Double): String = when {
-    b >= 1 && kotlin.math.abs(b - kotlin.math.round(b)) < 0.05 -> "${kotlin.math.round(b).toInt()}"
-    b >= 1 -> "%.1f".format(b)
-    else -> "1/${kotlin.math.round(1 / b).toInt()}"
-}
-
-@Composable
-private fun LoopBar(d: Deck) {
-    Tick.frame.longValue
-    Row(
-        Modifier.fillMaxWidth().background(C.panel2).padding(4.dp),
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Pill("‹", Modifier.weight(1f), fontSize = 12) { d.loopStep(-1) }
-        Pill(loopLabel(d.loopBeats), Modifier.weight(1.4f), on = d.loopOn, color = C.green, fontSize = 12) { d.toggleLoop() }
-        Pill("›", Modifier.weight(1f), fontSize = 12) { d.loopStep(1) }
-    }
-}
-
-// ---------------- PADS ----------------
 
 @Composable
 private fun PadsTab() {
@@ -520,38 +660,6 @@ private fun PadColumn(d: Deck, modifier: Modifier) {
     }
 }
 
-// ---------------- TRANSPORTE ----------------
-
-@Composable
-private fun Transport(onTempo: (Int) -> Unit) {
-    val e = Pista.engine
-    Column(
-        Modifier.fillMaxWidth().background(C.panel).padding(horizontal = 8.dp, vertical = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            SyncPill(decks[0], Modifier.width(74.dp))
-            BpmBox(decks[0], Modifier.weight(1f), true) { onTempo(0) }
-            QPill()
-            BpmBox(decks[1], Modifier.weight(1f), false) { onTempo(1) }
-            SyncPill(decks[1], Modifier.width(74.dp))
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Pill("SET", Modifier.weight(1f), fontSize = 12, instant = true) { decks[0].setCue() }
-            Pill("CUE ↩", Modifier.weight(1f), fontSize = 12, instant = true) { decks[0].gotoCue() }
-            Spacer(Modifier.width(10.dp))
-            Pill("SET", Modifier.weight(1f), fontSize = 12, instant = true) { decks[1].setCue() }
-            Pill("CUE ↩", Modifier.weight(1f), fontSize = 12, instant = true) { decks[1].gotoCue() }
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            PlayButton(decks[0])
-            var xf by remember { mutableFloatStateOf(e.xfade) }
-            HFader(xf, { xf = it; e.xfade = it }, Modifier.weight(1f).height(60.dp).padding(horizontal = 8.dp))
-            PlayButton(decks[1])
-        }
-    }
-}
-
 @Composable
 private fun SyncPill(d: Deck, modifier: Modifier) {
     Tick.frame.longValue
@@ -565,114 +673,6 @@ private fun QPill() {
         q = !q
         Pista.engine.quantize = q
         Pista.prefs.edit().putBoolean("quantize", q).apply()
-    }
-}
-
-@Composable
-private fun BpmBox(d: Deck, modifier: Modifier, left: Boolean, onClick: () -> Unit) {
-    Tick.frame.longValue
-    val pct = (d.rate - 1.0) * 100
-    Column(
-        modifier.clip(RoundedCornerShape(8.dp))
-            .pointerInput(d) { detectTapGestures(onTap = { onClick() }, onLongPress = { d.resetTempo() }) }
-            .padding(horizontal = 4.dp),
-        horizontalAlignment = if (left) Alignment.Start else Alignment.End,
-    ) {
-        Text(fmtBpm(d.effBpm) + " ▾", color = C.txt, fontSize = 20.sp)
-        Text(
-            (if (abs(pct) < 0.05) "BPM" else "BPM  %+.1f%%".format(pct)) + if (d.keylock) "  🔒" else "",
-            color = C.dim, fontSize = 10.sp,
-        )
-        // quem manda no andamento quando o outro lado está em SYNC
-        if (Pista.engine.decks[1 - d.index].sync) {
-            Text(
-                "MASTER", color = Color.Black, fontSize = 10.sp, fontWeight = FontWeight.Bold,
-                modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(C.deck(d.index)).padding(horizontal = 5.dp),
-            )
-        }
-    }
-}
-
-// ---------------- PAINEL DE ANDAMENTO / TOM / GRADE ----------------
-
-@Composable
-private fun TempoPanel(d: Deck, onClose: () -> Unit) {
-    val ctx = LocalContext.current
-    var pitch by remember { mutableFloatStateOf(d.pitch.toFloat()) }
-    var range by remember { mutableFloatStateOf(d.range.toFloat()) }
-    var keylock by remember { mutableStateOf(d.keylock) }
-    var shift by remember { mutableIntStateOf(d.keyShift) }
-    var picking by remember { mutableStateOf(false) }
-    Box(
-        Modifier.fillMaxSize().background(Color(0xAA000000)).pointerInput(Unit) { detectTapGestures { onClose() } },
-        contentAlignment = Alignment.BottomCenter,
-    ) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
-                .background(C.panel)
-                .pointerInput(Unit) { detectTapGestures { } }
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            TempoLive(d)
-            Slider(
-                value = pitch.coerceIn(-range, range),
-                onValueChange = {
-                    pitch = it
-                    if (d.sync) d.sync = false
-                    d.pitch = it.toDouble()
-                },
-                valueRange = -range..range,
-                colors = SliderDefaults.colors(thumbColor = C.deck(d.index), activeTrackColor = C.deck(d.index)),
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                for (r in listOf(0.08f, 0.16f, 0.5f)) {
-                    Pill("±${(r * 100).toInt()}%", Modifier.weight(1f), on = range == r, fontSize = 11) {
-                        range = r
-                        d.range = r.toDouble()
-                        Pista.prefs.edit().putFloat("range", r).apply()
-                    }
-                }
-                Pill("ORIGINAL", Modifier.weight(1.2f), fontSize = 11) { pitch = 0f; d.resetTempo() }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Pill("◀◀ empurra", Modifier.weight(1f), fontSize = 11) { d.nudge(-0.04) }
-                Pill("empurra ▶▶", Modifier.weight(1f), fontSize = 11) { d.nudge(0.04) }
-            }
-            Text("TOM", color = C.dim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Pill("KEYLOCK", Modifier.weight(1.3f), on = keylock, color = C.green, fontSize = 11) {
-                    keylock = !keylock; d.keylock = keylock
-                }
-                Pill("−", Modifier.weight(0.7f)) { shift = (shift - 1).coerceAtLeast(-6); d.keyShift = shift }
-                Text("%+d".format(shift), color = C.txt, fontSize = 15.sp)
-                Pill("+", Modifier.weight(0.7f)) { shift = (shift + 1).coerceAtMost(6); d.keyShift = shift }
-                Pill("CASAR TOM", Modifier.weight(1.5f), fontSize = 11) {
-                    val o = decks[1 - d.index]
-                    val ok = o.track?.key ?: -1
-                    val mk = d.track?.key ?: -1
-                    val s = Keys.matchShift(mk, Keys.shifted(ok, o.keyShift))
-                    if (s != null) { shift = s; d.keyShift = s }
-                }
-            }
-            d.track?.let { tk ->
-                Pill("O TOM DETECTADO ESTÁ ERRADO? CORRIGIR", Modifier.fillMaxWidth(), fontSize = 11) { picking = true }
-                if (picking) KeyPicker(tk, { d.setKey(it); picking = false }, { picking = false })
-            }
-            Text("BPM E GRADE", color = C.dim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Pill("TAP", Modifier.weight(1.4f).height(48.dp), color = C.deck(d.index), fontSize = 15) { d.tap() }
-                Pill("−0,01", Modifier.weight(1f), fontSize = 11) { d.fineBpm(-0.01) }
-                Pill("+0,01", Modifier.weight(1f), fontSize = 11) { d.fineBpm(0.01) }
-                Pill("1 AQUI", Modifier.weight(1f), fontSize = 11, onLong = { d.downbeatHere(exact = true) }) { d.downbeatHere() }
-            }
-            Pill("VOLTAR AO BPM E GRADE DA ANÁLISE", Modifier.fillMaxWidth(), fontSize = 11) { d.restoreGrid(ctx) }
-            val tap = d.ui.tapInfo
-            if (tap.isNotEmpty()) Text(tap, color = C.green, fontSize = 12.sp)
-            Pill("FECHAR", Modifier.fillMaxWidth()) { onClose() }
-        }
     }
 }
 
@@ -698,6 +698,7 @@ private fun TempoLive(d: Deck) {
 }
 
 /** Seletor para corrigir o tom: 12 maiores e 12 menores, com o número Camelot. */
+
 @Composable
 fun KeyPicker(t: Track, onPick: (Int) -> Unit, onClose: () -> Unit) {
     androidx.compose.material3.AlertDialog(
@@ -743,82 +744,3 @@ private fun GainLabel(d: Deck) {
     )
 }
 
-// ---------------- TELA PRINCIPAL: ondas nas laterais + controles no centro ----------------
-
-@Composable
-private fun PistaTab() {
-    Row(Modifier.fillMaxSize()) {
-        WaveColumn(decks[0], Modifier.weight(1f))
-        CenterControls(Modifier.width(184.dp).fillMaxHeight())
-        WaveColumn(decks[1], Modifier.weight(1f))
-    }
-}
-
-@Composable
-private fun CenterControls(modifier: Modifier) {
-    val d0 = decks[0]
-    val d1 = decks[1]
-    Column(
-        modifier.background(C.panel).padding(horizontal = 4.dp, vertical = 4.dp),
-        verticalArrangement = Arrangement.SpaceEvenly,
-    ) {
-        CenterRow("TAP", { Pill("TAP", Modifier.fillMaxWidth().height(40.dp), fontSize = 13) { d0.tap() } },
-            { Pill("TAP", Modifier.fillMaxWidth().height(40.dp), fontSize = 13) { d1.tap() } })
-        CenterRow("O 1", { OnePill(d0) }, { OnePill(d1) })
-        CenterRow("TOM", { KeyShift(d0) }, { KeyShift(d1) })
-        CenterRow("VOZ", { StemMini(d0, 0, true) }, { StemMini(d1, 0, false) })
-        CenterRow("BAT", { StemMini(d0, 1, true) }, { StemMini(d1, 1, false) })
-        CenterRow("HARM", { StemMini(d0, 2, true) }, { StemMini(d1, 2, false) })
-    }
-}
-
-@Composable
-private fun CenterRow(label: String, left: @Composable () -> Unit, right: @Composable () -> Unit) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) { left() }
-        Text(
-            label, color = C.dim, fontSize = 9.sp, fontWeight = FontWeight.Bold,
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.width(32.dp),
-        )
-        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) { right() }
-    }
-}
-
-@Composable
-private fun OnePill(d: Deck) {
-    Pill("1", Modifier.fillMaxWidth().height(38.dp), on = true, color = C.yellow, fontSize = 15,
-        onLong = { d.downbeatHere(exact = true) }) { d.downbeatHere() }
-}
-
-@Composable
-private fun KeyShift(d: Deck) {
-    Tick.frame.longValue
-    Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
-        Pill("−", Modifier.weight(1f), fontSize = 14) { d.keyShift = (d.keyShift - 1).coerceAtLeast(-6) }
-        Text(if (d.keyShift == 0) "0" else "%+d".format(d.keyShift), color = if (d.keyShift == 0) C.dim else C.yellow,
-            fontSize = 11.sp, modifier = Modifier.width(18.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-        Pill("+", Modifier.weight(1f), fontSize = 14) { d.keyShift = (d.keyShift + 1).coerceAtMost(6) }
-    }
-}
-
-/** Knob de volume do grupo + botão de corte (em rampa). Espelhado no deck 2. */
-@Composable
-private fun StemMini(d: Deck, g: Int, left: Boolean) {
-    val ready = d.ui.stemsReady
-    val mask = d.ui.muteMask
-    val key = d.ui.track?.id
-    var v by remember(key) { mutableFloatStateOf(d.groupKnob[g]) }
-    val knob: @Composable () -> Unit = {
-        Knob(v, { v = it; d.groupKnob[g] = it }, "", size = 40.dp, color = C.deck(d.index))
-    }
-    val cut: @Composable () -> Unit = {
-        Pill("✕", Modifier.width(30.dp), on = d.groupMuted(mask, g), color = C.red, fontSize = 11) { d.toggleGroup(g) }
-    }
-    Row(
-        Modifier.alpha(if (ready) 1f else 0.35f),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (left) { knob(); cut() } else { cut(); knob() }
-    }
-}

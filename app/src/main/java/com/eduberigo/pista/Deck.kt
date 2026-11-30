@@ -75,11 +75,36 @@ class Deck(val index: Int) {
     /** Knobs de grupo: 0 = voz, 1 = bateria, 2 = harmonia (baixo, guitarra, piano, outros). */
     val groupKnob = FloatArray(3) { 0.5f }
     /** Duração do corte dos botões VOZ/BAT/HARM em batidas (0 = seco). */
-    @Volatile var killBeats = Pista.prefs.getFloat("killBeats", 4f)
+    @Volatile var killBeats = runCatching { Pista.prefs.getFloat("killBeats", 4f) }.getOrDefault(4f)
     private val stemMute = BooleanArray(6)
     @Volatile private var seekReq = Double.NaN
     /** Entrada armada: começa quando o outro deck chegar nesta posição (quadros dele). */
     @Volatile var armAt = Double.NaN
+    /** Posição de onde o deck armado começa (NaN = posição atual). */
+    @Volatile var armPos = Double.NaN
+    /** Espelho do ajuste global de normalização (o motor atualiza). */
+    @Volatile var autoGain = true
+
+    // ---------- scratch / segurar a música pela onda ----------
+    @Volatile var scratching = false
+    @Volatile var scratchTarget = 0.0
+    private var scratchVel = 0.0
+    private var wasScratching = false
+
+    /** Dedo encostou na onda: a música para sob o dedo (como segurar o vinil). */
+    fun scratchBegin() {
+        scratchTarget = if (seekReq.isNaN()) pos else seekReq
+        scratchVel = 0.0
+        scratching = true
+    }
+
+    fun scratchTo(p: Double) {
+        val l = loaded ?: return
+        scratchTarget = p.coerceIn(0.0, (l.frames - 4).toDouble())
+    }
+
+    /** Soltou: volta a tocar na hora (se estava tocando) a partir de onde o dedo deixou. */
+    fun scratchEnd() { scratching = false }
 
     /** Só na thread de áudio: começa a tocar já desta posição, sem rampa de busca. */
     fun startNow(p: Double) {
@@ -510,7 +535,8 @@ class Deck(val index: Int) {
                 resetW()
             }
         }
-        val target = if (playing && !fadeSeek) 1f else 0f
+        val scr = scratching
+        val target = if ((playing || scr) && !fadeSeek) 1f else 0f
         if (amp == 0f && target == 0f) { zero(oL, oR, n); peak = 0f; return }
 
         // faixas: muda suavemente (~120 ms) em vez de cortar seco
@@ -538,12 +564,25 @@ class Deck(val index: Int) {
         val adv = srcRatio * rate
         val pf = 2.0.pow(keyShift / 12.0)
         val useW = keylock || keyShift != 0
-        if (useW != wMode) { wMode = useW; resetW() }
-        if (useW) {
-            val gs = (if (keylock) srcRatio else adv) * pf
-            renderW(l, n, gs, adv, mixT)
+        if (scr) {
+            // segue o dedo: velocidade (pode ser negativa = para trás) para alcançar o alvo em ~1,5 bloco
+            val desired = (scratchTarget - pos) / (n * 1.5)
+            scratchVel += (desired - scratchVel) * 0.6
+            scratchVel = scratchVel.coerceIn(-6 * srcRatio, 6 * srcRatio)
+            renderV(l, n, scratchVel, mixT, loops = false)
+            wasScratching = true
+            // parado sob o dedo = silêncio (como vinil); volume cresce com a velocidade do arraste
+            scrGainRamp(n, (abs(scratchVel) / (0.3 * srcRatio)).toFloat().coerceIn(0f, 1f))
         } else {
-            renderV(l, n, adv, mixT)
+            if (wasScratching) { wasScratching = false; scratchVel = 0.0; resetW() }
+            if (useW != wMode) { wMode = useW; resetW() }
+            if (useW) {
+                val gs = (if (keylock) srcRatio else adv) * pf
+                renderW(l, n, gs, adv, mixT)
+            } else {
+                renderV(l, n, adv, mixT)
+            }
+            if (scrGain < 1f) scrGainRamp(n, 1f)
         }
         System.arraycopy(newG, 0, curG, 0, 6)
         curMix = mixT
@@ -570,7 +609,7 @@ class Deck(val index: Int) {
         sGl += (eqGain(eqLow) - sGl) * aEq
         sGm += (eqGain(eqMid) - sGm) * aEq
         sGh += (eqGain(eqHi) - sGh) * aEq
-        val auto = if (Pista.engine.autoGain) l.track.gain else 1f
+        val auto = if (autoGain) l.track.gain else 1f
         sTrim += (auto * Dsp.db((trim - 0.5f) * 24f) - sTrim) * aEq
         val a0 = amp
         var pk = 0f
@@ -599,17 +638,30 @@ class Deck(val index: Int) {
         peak = pk
         amp = target
         if (pos >= l.frames - 4) { playing = false; pos = (l.frames - 4).toDouble() }
+        if (pos < 0) pos = 0.0
+    }
+
+    private var scrGain = 1f
+
+    private fun scrGainRamp(n: Int, to: Float) {
+        val from = scrGain
+        if (from == 1f && to == 1f) return
+        for (i in 0 until n) {
+            val g = from + (to - from) * (i + 1) / n
+            bL[i] *= g; bR[i] *= g
+        }
+        scrGain = to
     }
 
     private fun zero(a: FloatArray, b: FloatArray, n: Int) {
         java.util.Arrays.fill(a, 0, n, 0f); java.util.Arrays.fill(b, 0, n, 0f)
     }
 
-    private fun renderV(l: Loaded, n: Int, adv: Double, mixT: Float) {
+    private fun renderV(l: Loaded, n: Int, adv: Double, mixT: Float, loops: Boolean = true) {
         var j = 0
         while (j < n) {
             var cnt = n - j
-            val lo = loopOn; val le = loopEnd; val ls = loopStart
+            val lo = loopOn && loops; val le = loopEnd; val ls = loopStart
             if (lo && le > ls && pos < le && adv > 0) {
                 val k = ceil((le - pos) / adv).toInt()
                 if (k in 1 until cnt) cnt = k
@@ -638,7 +690,17 @@ class Deck(val index: Int) {
 
     private fun makeGrain(l: Loaded, gs: Double, adv: Double, mixT: Float) {
         val ideal = nextHop
-        val start = if (wReset) ideal else ideal + search(l, prevStart + GH * gs, ideal, gs)
+        if (wReset) {
+            val pre = ideal - GH * gs
+            readSpan(l, pre, gs, GN, grL, grR, 0, newG, newG, mixT, mixT, 0f, 1f)
+            for (i in 0 until GH) {
+                tailL[i] = grL[GH + i] * win[GH + i]
+                tailR[i] = grR[GH + i] * win[GH + i]
+            }
+            prevStart = pre
+            wReset = false
+        }
+        val start = ideal + search(l, prevStart + GH * gs, ideal, gs)
         readSpan(l, start, gs, GN, grL, grR, 0, newG, newG, mixT, mixT, 0f, 1f)
         for (i in 0 until GH) {
             qL[i] = tailL[i] + grL[i] * win[i]

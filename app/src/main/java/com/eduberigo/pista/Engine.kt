@@ -26,6 +26,7 @@ class Engine {
     @Volatile var quantize = true
     /** Normaliza o volume das músicas (auto gain pela análise). */
     @Volatile var autoGain = true
+        set(v) { field = v; for (d in decks) d.autoGain = v }
     @Volatile var curve = 0
     @Volatile var outMode = 0
     @Volatile var leader = 0
@@ -82,19 +83,29 @@ class Engine {
         val dl = d.loaded ?: return
         if (d.playing) { d.playing = false; return }
         if (!d.armAt.isNaN()) { d.armAt = Double.NaN; return }
+        // chegou ao fim: o play recomeça do início da música
+        var startPos = d.pos
+        if (d.pos >= dl.frames - SR * 0.5) startPos = dl.track.startCue * SR
         val m = decks[1 - d.index]
         val ml = m.loaded
         if ((quantize || d.sync) && ml != null && m.playing && ml.track.bpm > 0 && dl.track.bpm > 0) {
             val perM = ml.track.period * SR
             val ancM = ml.track.anchor * SR
-            val lagFrames = (outLatSec + touchMs / 1000.0) * SR * m.rate
-            val heard = m.pos - lagFrames
-            val b = (heard - ancM) / perM
-            val boundary = ancM + kotlin.math.round(b) * perM
-            // o motor calcula na amostra exata: se a batida já passou, entra adiantado; se não, espera por ela
-            d.armAt = boundary
+            val perD = dl.track.period * SR
+            val ancD = dl.track.anchor * SR
+            // o que você ouviu do outro deck (desconta latência de saída + toque)
+            val heard = m.pos - (outLatSec + touchMs / 1000.0) * SR * m.rate
+            // com SYNC: casa os compassos (downbeat com downbeat); só Q: casa a batida
+            val mod = if (d.sync) 4.0 else 1.0
+            var dPh = ((startPos - ancD) / perD) % mod
+            if (dPh < 0) dPh += mod
+            val mb = (heard - ancM) / perM
+            val k = kotlin.math.round((mb - dPh) / mod)
+            d.armPos = startPos
+            d.armAt = ancM + (k * mod + dPh) * perM
             return
         }
+        if (startPos != d.pos) d.seek(startPos)
         d.playing = true
     }
 
@@ -116,10 +127,8 @@ class Engine {
         }
         leader = o.index
         d.sync = true
-        if (o.loaded != null && o.bpm > 0) {
-            if (o.playing && d.playing) align(d, bar = false)
-            else if (o.playing) align(d, bar = true)
-        }
+        // SYNC sempre tenta juntar os downbeats dos dois decks
+        if (o.loaded != null && o.bpm > 0 && o.playing) align(d, bar = true)
     }
 
     /** Quantas batidas do líder cabem numa batida deste deck (0,5, 1 ou 2…). */
@@ -236,6 +245,7 @@ class Engine {
         runCatching { track.setBufferSizeInFrames(bufFrames) }
         var lastUnder = track.underrunCount
         var written = 0L
+        var quiet = 0
         val ts = android.media.AudioTimestamp()
         var checkAt = System.nanoTime() + 500_000_000L
         track.play()
@@ -348,6 +358,14 @@ class Engine {
                     if (u > lastUnder && bufFrames < track.bufferCapacityInFrames) {
                         bufFrames = minOf(track.bufferCapacityInFrames, bufFrames + BLOCK)
                         runCatching { track.setBufferSizeInFrames(bufFrames) }
+                        quiet = 0
+                    } else if (u == lastUnder) {
+                        // 8 s sem falhas: tenta voltar a um buffer menor (menos latência)
+                        if (++quiet >= 16 && bufFrames > BLOCK * 2) {
+                            bufFrames -= BLOCK
+                            runCatching { track.setBufferSizeInFrames(bufFrames) }
+                            quiet = 0
+                        }
                     }
                     lastUnder = u
                     latencyMs = bufFrames * 1000 / rate
@@ -374,7 +392,9 @@ class Engine {
                     // k = amostra deste bloco em que cai a batida (negativo = já passou: entra adiantado)
                     val kk = k
                     d.armAt = Double.NaN
-                    d.startNow(d.pos - kk * (SR.toDouble() / rate * d.rate))
+                    val base = if (d.armPos.isNaN()) d.pos else d.armPos
+                    d.armPos = Double.NaN
+                    d.startNow(base - kk * (SR.toDouble() / rate * d.rate))
                 }
             }
         }

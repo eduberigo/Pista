@@ -473,6 +473,19 @@ fun SettingsScreen(onClose: () -> Unit, onPickFolder: () -> Unit, onBackup: (Boo
                 ag,
             ) { ag = it; e.autoGain = it; Pista.prefs.edit().putBoolean("autoGain", it).apply() }
 
+            Head("STEMS")
+            var kb by remember { mutableStateOf(e.decks[0].killBeats) }
+            Text("Botão ✕ (cortar voz, bateria ou harmonia) some e volta em:", color = C.txt, fontSize = 13.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                for ((b, nm) in listOf(0f to "seco", 1f to "1 tempo", 4f to "1 compasso", 8f to "2 compassos")) {
+                    Pill(nm, Modifier.weight(1f), on = kb == b, fontSize = 10) {
+                        kb = b
+                        for (x in e.decks) x.killBeats = b
+                        Pista.prefs.edit().putFloat("killBeats", b).apply()
+                    }
+                }
+            }
+
             Head("SAÍDA DE ÁUDIO")
             val outs = listOf("Estéreo", "Dividida (cabo Y)", "USB 4 canais")
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {

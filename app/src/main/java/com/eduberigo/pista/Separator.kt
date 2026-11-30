@@ -39,6 +39,7 @@ object Separator {
 
     private var env: OrtEnvironment? = null
     private var session: OrtSession? = null
+    private var sessionThreads = 0
 
     fun ensureModel(progress: (Float) -> Unit, cancel: () -> Boolean) {
         if (modelReady()) return
@@ -93,13 +94,18 @@ object Separator {
 
     @Synchronized
     private fun session(): Pair<OrtEnvironment, OrtSession> {
+        // separando enquanto toca: usa menos núcleos para sobrar CPU para o áudio (menos falhas e latência)
+        val threads = if (Processor.whilePlaying) 4 else min(6, Runtime.getRuntime().availableProcessors())
         val s = session
         val e = env
-        if (s != null && e != null) return e to s
+        if (s != null && e != null && threads == sessionThreads) return e to s
+        runCatching { s?.close() }
+        session = null
         val ne = OrtEnvironment.getEnvironment()
         val o = OrtSession.SessionOptions()
         o.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
-        o.setIntraOpNumThreads(min(6, Runtime.getRuntime().availableProcessors()))
+        o.setIntraOpNumThreads(threads)
+        sessionThreads = threads
         val ns = ne.createSession(modelFile.path, o)
         env = ne
         session = ns
