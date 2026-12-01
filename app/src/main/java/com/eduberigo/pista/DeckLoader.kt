@@ -31,7 +31,16 @@ object DeckLoader {
             try {
                 val old = d.loaded
                 val f = File(ctx.cacheDir, "deck${d.index}_${System.nanoTime()}_o.pcm")
-                val frames = Codec.decode(t.path, f, stale)
+                val frames = try {
+                    Codec.decode(t.path, f, stale)
+                } catch (e: java.io.FileNotFoundException) {
+                    // arquivo mudou de lugar: procura pelo nome e tamanho na pasta da biblioteca e tenta de novo
+                    post(d) { status = "Arquivo mudou de lugar, procurando…" }
+                    if (!Pista.library.relocate(t)) throw java.io.IOException(
+                        "${e.message}. Ele foi movido, renomeado ou apagado? Em ⚙, toque em ATUALIZAR a biblioteca.",
+                    )
+                    Codec.decode(t.path, f, stale)
+                }
                 val pcm = Codec.map(f)
                 if (!t.analyzed) {
                     post(d) { status = "Analisando BPM e tom…" }

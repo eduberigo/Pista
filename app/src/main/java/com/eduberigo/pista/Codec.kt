@@ -32,9 +32,31 @@ object Codec {
     }
 
     /** Decodifica qualquer áudio do aparelho para PCM 16 bits estéreo 44,1 kHz. Devolve o número de quadros. */
-    fun decode(src: String, dst: File, cancel: () -> Boolean = { false }): Int {
+    /** Abre o arquivo para leitura de áudio, com mensagens claras quando não dá. */
+    fun openExtractor(src: String): MediaExtractor {
+        val f = File(src)
+        if (!f.exists()) throw java.io.FileNotFoundException("Arquivo não encontrado: ${f.name}")
+        if (f.length() == 0L) throw IOException("Arquivo vazio (0 bytes), talvez só um atalho de nuvem: ${f.name}")
+        if (!f.canRead()) throw IOException("Sem permissão para ler: ${f.name}")
         val ex = MediaExtractor()
-        ex.setDataSource(src)
+        // 1º por descritor de arquivo (mais robusto); se falhar, pelo caminho
+        val byFd = runCatching { java.io.FileInputStream(f).use { ex.setDataSource(it.fd) } }
+        if (byFd.isFailure) {
+            val byPath = runCatching { ex.setDataSource(src) }
+            if (byPath.isFailure) {
+                ex.release()
+                val mb = "%.1f MB".format(f.length() / 1e6)
+                throw IOException(
+                    "O Android não conseguiu ler ${f.name} ($mb): " +
+                        (byPath.exceptionOrNull()?.message ?: byFd.exceptionOrNull()?.message ?: "erro desconhecido"),
+                )
+            }
+        }
+        return ex
+    }
+
+    fun decode(src: String, dst: File, cancel: () -> Boolean = { false }): Int {
+        val ex = openExtractor(src)
         var ti = -1
         for (i in 0 until ex.trackCount) {
             val m = ex.getTrackFormat(i).getString(MediaFormat.KEY_MIME) ?: continue

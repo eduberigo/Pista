@@ -93,6 +93,25 @@ class Library {
         bump()
     }
 
+    /**
+     * A música não está mais no caminho guardado: procura na pasta da biblioteca pelo mesmo nome e tamanho
+     * (ela pode ter sido movida ou renomeada a pasta). Atualiza o caminho e devolve true se achou.
+     */
+    fun relocate(t: Track): Boolean {
+        val r = root
+        if (r.isEmpty()) return false
+        val name = File(t.path).name
+        val hit = File(r).walkTopDown()
+            .onEnter { !it.name.startsWith(".") && it.name != "Android" && it != Pista.baseDir }
+            .firstOrNull { it.isFile && it.name == name && (t.size <= 0 || it.length() == t.size) }
+            ?: return false
+        t.path = hit.path
+        t.missing = false
+        save()
+        bump()
+        return true
+    }
+
     private fun writeIndex() {
         val a = JSONArray()
         for (t in synchronized(lock) { ArrayList(tracks) }) a.put(t.toJson())

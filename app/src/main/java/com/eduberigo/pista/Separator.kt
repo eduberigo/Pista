@@ -135,7 +135,16 @@ object Separator {
         val tmp = File(outDir.parentFile, outDir.name + ".tmp")
         tmp.deleteRecursively()
         tmp.mkdirs()
-        val writers = Array(6) { AacWriter(File(tmp, STEMS[it] + ".m4a"), STEM_BITRATE) }
+        val created = ArrayList<AacWriter>()
+        try {
+            for (k in 0 until 6) created.add(AacWriter(File(tmp, STEMS[k] + ".m4a"), STEM_BITRATE))
+        } catch (e: Throwable) {
+            // não deixa codificadores/arquivos abertos se faltar recurso no meio
+            for (w in created) runCatching { w.close() }
+            tmp.deleteRecursively()
+            throw e
+        }
+        val writers = created.toTypedArray()
         var ok = false
         try {
             val win = FloatArray(SEG) { i ->
