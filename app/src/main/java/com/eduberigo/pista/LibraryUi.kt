@@ -204,7 +204,7 @@ fun LibraryScreen(deck: Int, onClose: () -> Unit, onSettings: () -> Unit) {
                 Text(
                     if (ref == null) "Sem referência: carregue uma música no deck ou segure uma música da lista e escolha \"usar como referência\"."
                     else "${ref.track.name} · ${fmtBpm(ref.bpm)} BPM · " +
-                        (if (ref.key >= 0) "${Keys.name(ref.key)} (${Keys.camelot(ref.key)})" else "tom desconhecido"),
+                        (if (ref.key >= 0) Keys.label(ref.key) else "tom desconhecido"),
                     color = if (ref == null) C.yellow else C.txt, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
                 Row(
@@ -358,7 +358,7 @@ private fun TrackRow(t: Track, refKey: Int?, info: String?, onTap: () -> Unit, o
                 Box(
                     Modifier.clip(RoundedCornerShape(4.dp)).background(Color(Keys.color(t.key)).copy(alpha = if (good) 1f else 0.45f))
                         .padding(horizontal = 5.dp, vertical = 1.dp),
-                ) { Text(Keys.camelot(t.key), color = Color.Black, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                ) { Text(Keys.badge(t.key), color = Color.Black, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
             }
         }
         Spacer(Modifier.width(8.dp))
@@ -472,6 +472,14 @@ fun SettingsScreen(onClose: () -> Unit, onPickFolder: () -> Unit, onBackup: (Boo
                 "Deixa todas as músicas no mesmo volume percebido, medido na análise. O knob GANHO continua ajustando por cima.",
                 ag,
             ) { ag = it; e.autoGain = it; Pista.prefs.edit().putBoolean("autoGain", it).apply() }
+
+            Head("TOM")
+            var cam by remember { mutableStateOf(Keys.showCamelot) }
+            Toggle(
+                "Mostrar código Camelot (1A…12B)",
+                "Desligado: aparece só o nome do tom (ex.: G#m). As cores e o filtro de combinação continuam funcionando.",
+                cam,
+            ) { cam = it; Keys.showCamelot = it; lib.bump() }
 
             Head("STEMS")
             var kb by remember { mutableStateOf(e.decks[0].killBeats) }

@@ -20,6 +20,17 @@ object Keys {
 
     fun camelot(k: Int): String = if (k < 0) "" else "${camelotNum(k)}${if (k < 12) "B" else "A"}"
 
+    /** Mostrar o código Camelot (1A…12B) junto do tom? Ajuste em ⚙. */
+    var showCamelot: Boolean
+        get() = runCatching { Pista.prefs.getBoolean("camelot", true) }.getOrDefault(true)
+        set(v) { Pista.prefs.edit().putBoolean("camelot", v).apply() }
+
+    /** Tom para mostrar na tela: "G#m 1A" ou só "G#m". */
+    fun label(k: Int): String = if (k < 0) "" else if (showCamelot) "${name(k)} ${camelot(k)}" else name(k)
+
+    /** Etiqueta curta (biblioteca): código Camelot ou o nome do tom. */
+    fun badge(k: Int): String = if (k < 0) "" else if (showCamelot) camelot(k) else name(k)
+
     fun shifted(k: Int, semis: Int): Int = when {
         k < 0 -> k
         k < 12 -> ((k + semis) % 12 + 12) % 12

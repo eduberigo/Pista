@@ -133,7 +133,7 @@ private fun HeaderLive(d: Deck, left: Boolean, onKey: () -> Unit) {
         val key = @Composable {
             // o tom é um botão: abre o painel de tom
             Text(
-                (if (k >= 0) "${Keys.name(k)} ${Keys.camelot(k)}" else "tom ?") + if (d.keyShift != 0) " (%+d)".format(d.keyShift) else "",
+                (if (k >= 0) Keys.label(k) else "tom ?") + if (d.keyShift != 0) " (%+d)".format(d.keyShift) else "",
                 color = if (k >= 0) Color(Keys.color(k)) else C.dim, fontSize = 13.sp, fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(horizontal = 6.dp).clip(RoundedCornerShape(6.dp))
                     .background(C.panel2).clickable { onKey() }.padding(horizontal = 6.dp, vertical = 2.dp),
@@ -420,7 +420,7 @@ private fun KeyPanel(d: Deck, onClose: () -> Unit) {
         } else {
             val eff = Keys.shifted(t.key, shift)
             Text(
-                if (eff >= 0) "${Keys.name(eff)}  ${Keys.camelot(eff)}" else "Tom desconhecido",
+                if (eff >= 0) Keys.label(eff) else "Tom desconhecido",
                 color = if (eff >= 0) Color(Keys.color(eff)) else C.dim, fontSize = 28.sp, fontWeight = FontWeight.Bold,
             )
             Text(
@@ -434,7 +434,7 @@ private fun KeyPanel(d: Deck, onClose: () -> Unit) {
                 val ok = Keys.shifted(ot.key, o.keyShift)
                 val rel = Match.relation(ok, eff)
                 Text(
-                    "Deck ${o.index + 1}: ${Keys.name(ok)} ${Keys.camelot(ok)} · " + (rel?.label ?: "não combina direto"),
+                    "Deck ${o.index + 1}: ${Keys.label(ok)} · " + (rel?.label ?: "não combina direto"),
                     color = if (rel != null) C.green else C.yellow, fontSize = 12.sp,
                 )
             }
@@ -691,7 +691,7 @@ private fun TempoLive(d: Deck) {
     if (t != null && t.key >= 0) {
         val k = Keys.shifted(t.key, d.keyShift)
         Text(
-            "Tom: ${Keys.name(k)} (${Keys.camelot(k)})" + if (d.keyShift != 0) "   original ${Keys.name(t.key)}" else "",
+            "Tom: ${Keys.label(k)}" + if (d.keyShift != 0) "   original ${Keys.name(t.key)}" else "",
             color = Color(Keys.color(k)), fontSize = 13.sp,
         )
     }
@@ -707,7 +707,7 @@ fun KeyPicker(t: Track, onPick: (Int) -> Unit, onClose: () -> Unit) {
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
-                    "Atual: ${Keys.name(t.key)} (${Keys.camelot(t.key)})" +
+                    "Atual: ${Keys.label(t.key)}" +
                         if (t.keyManual) " · corrigido à mão; o app tinha detectado ${Keys.name(t.keyAuto).ifEmpty { "—" }}" else " · detectado pelo app",
                     color = C.dim, fontSize = 12.sp,
                 )
@@ -720,7 +720,7 @@ fun KeyPicker(t: Track, onPick: (Int) -> Unit, onClose: () -> Unit) {
                                 val pc = (listOf(0, 7, 2, 9, 4, 11, 6, 1, 8, 3, 10, 5)[row * 4 + c] + if (base == 12) 9 else 0) % 12
                                 val k = base + pc
                                 Pill(
-                                    "${Keys.name(k)} ${Keys.camelot(k)}", Modifier.weight(1f),
+                                    Keys.label(k), Modifier.weight(1f),
                                     on = t.key == k, color = Color(Keys.color(k)), fontSize = 10,
                                 ) { onPick(k) }
                             }
