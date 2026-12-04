@@ -266,7 +266,7 @@ class Engine {
                         val sr = syncRatio(d)
                         if (sr != null) { base = sr.first; d.pitch = base - 1.0 }
                     }
-                    d.rate = base * (1.0 + d.bend)
+                    d.rate = base * (1.0 + d.bend + d.holdBend)
                 }
                 applyArms(n, rate)
                 decks[0].render(aL, aR, n, rate)

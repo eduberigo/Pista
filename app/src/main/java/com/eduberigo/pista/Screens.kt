@@ -5,7 +5,10 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -72,6 +75,17 @@ fun MainScreen(openLib: (Int) -> Unit, openSettings: () -> Unit) {
             Row(Modifier.fillMaxWidth().background(Color.Black).padding(top = 4.dp, bottom = 4.dp)) {
                 DeckHeader(decks[0], true, Modifier.weight(1f), { openLib(0) }, { keyDeck = 0 })
                 DeckHeader(decks[1], false, Modifier.weight(1f), { openLib(1) }, { keyDeck = 1 })
+            }
+            val zoom = remember { mutableFloatStateOf(Pista.prefs.getFloat("zoom", 8f)) }
+            Column(Modifier.fillMaxWidth().height(if (tab == 0) 200.dp else 150.dp)) {
+                DeckWaveH(decks[0], zoom, Modifier.weight(1f).fillMaxWidth())
+                Box(Modifier.fillMaxWidth().height(1.dp).background(Color.Black))
+                DeckWaveH(decks[1], zoom, Modifier.weight(1f).fillMaxWidth())
+            }
+            Row(Modifier.fillMaxWidth().background(C.panel2).padding(horizontal = 4.dp, vertical = 3.dp)) {
+                QuickRow(decks[0], Modifier.weight(1f))
+                Spacer(Modifier.width(6.dp))
+                QuickRow(decks[1], Modifier.weight(1f))
             }
             TabBar(tab, { tab = it }, openSettings)
             Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -163,13 +177,7 @@ private fun TabBar(tab: Int, onTab: (Int) -> Unit, openSettings: () -> Unit) {
 
 @Composable
 private fun PistaTab() {
-    val zoom = remember { mutableFloatStateOf(Pista.prefs.getFloat("zoom", 8f)) }
-    Column(Modifier.fillMaxSize()) {
-        Column(Modifier.weight(1f).fillMaxWidth()) {
-            DeckWaveH(decks[0], zoom, Modifier.weight(1f).fillMaxWidth())
-            Box(Modifier.fillMaxWidth().height(1.dp).background(Color.Black))
-            DeckWaveH(decks[1], zoom, Modifier.weight(1f).fillMaxWidth())
-        }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Row(Modifier.fillMaxWidth().background(C.panel2).padding(horizontal = 4.dp, vertical = 3.dp)) {
             LoopRow(decks[0], Modifier.weight(1f))
             Spacer(Modifier.width(8.dp))
@@ -626,24 +634,17 @@ private fun PadColumn(d: Deck, modifier: Modifier) {
     ) {
         Text("DECK ${d.index + 1}", color = C.deck(d.index), fontSize = 12.sp, fontWeight = FontWeight.Bold)
         Section("HOT CUES (segure para apagar)")
-        for (r in 0 until 4) {
-            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                for (c in 0 until 2) {
-                    val i = r * 2 + c
+        for (r in 0 until 2) {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                for (c in 0 until 4) {
+                    val i = r * 4 + c
                     val set = (t?.hotcues?.get(i) ?: -1.0) >= 0
                     Pill(
-                        "${i + 1}", Modifier.weight(1f).height(46.dp), on = set, color = C.hot[i],
+                        "${i + 1}", Modifier.weight(1f).height(42.dp), on = set, color = C.hot[i], fontSize = 12,
                         onLong = { d.clearHotCue(i) }, instant = true,
                     ) { d.hotCue(i) }
                 }
             }
-        }
-        Section("SALTO EM BATIDAS")
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            Pill("-4", Modifier.weight(1f), fontSize = 11) { d.beatJump(-4.0) }
-            Pill("-1", Modifier.weight(1f), fontSize = 11) { d.beatJump(-1.0) }
-            Pill("+1", Modifier.weight(1f), fontSize = 11) { d.beatJump(1.0) }
-            Pill("+4", Modifier.weight(1f), fontSize = 11) { d.beatJump(4.0) }
         }
         LoopPads(d)
         Section("INÍCIO DA MÚSICA (onde ela carrega)")
@@ -744,3 +745,45 @@ private fun GainLabel(d: Deck) {
     )
 }
 
+
+/**
+ * Faixa de acesso rápido de cada deck (sempre visível, embaixo das ondas):
+ * freia/acelera enquanto segura, e salto de −4, −1, +1, +4 batidas.
+ */
+@Composable
+private fun QuickRow(d: Deck, modifier: Modifier) {
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
+        HoldPill("◀◀", Modifier.weight(1f), { d.holdBend = -0.04 }, { d.holdBend = 0.0 })
+        HoldPill("▶▶", Modifier.weight(1f), { d.holdBend = 0.04 }, { d.holdBend = 0.0 })
+        Spacer(Modifier.width(3.dp))
+        Pill("−4", Modifier.weight(1f), fontSize = 11, instant = true) { d.beatJump(-4.0) }
+        Pill("−1", Modifier.weight(1f), fontSize = 11, instant = true) { d.beatJump(-1.0) }
+        Pill("+1", Modifier.weight(1f), fontSize = 11, instant = true) { d.beatJump(1.0) }
+        Pill("+4", Modifier.weight(1f), fontSize = 11, instant = true) { d.beatJump(4.0) }
+    }
+}
+
+/** Botão que age enquanto está pressionado (freia/acelera). */
+@Composable
+private fun HoldPill(text: String, modifier: Modifier, onDown: () -> Unit, onUp: () -> Unit) {
+    var pressed by remember { mutableStateOf(false) }
+    Box(
+        modifier
+            .height(36.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (pressed) C.accent else C.btn)
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    pressed = true
+                    onDown()
+                    waitForUpOrCancellation()
+                    pressed = false
+                    onUp()
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text, color = if (pressed) Color.Black else C.txt, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+    }
+}

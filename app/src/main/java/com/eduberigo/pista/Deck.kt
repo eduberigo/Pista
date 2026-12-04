@@ -53,6 +53,8 @@ class Deck(val index: Int) {
     @Volatile var range = 0.08
     @Volatile var bend = 0.0
     @Volatile var bendTime = 0L
+    /** Freia/acelera enquanto o botão está pressionado. */
+    @Volatile var holdBend = 0.0
     @Volatile var keylock = true
     @Volatile var keyShift = 0
     @Volatile var sync = false
